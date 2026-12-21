@@ -5,6 +5,24 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.2.0](https://github.com/dgrauet/intendant/compare/v4.1.3...v4.2.0) (2026-12-21)
+
+
+### Features
+
+* **checks:** add CI006 for macOS jobs that run only where they add signal ([#95](https://github.com/dgrauet/intendant/issues/95)) ([d2bd4cc](https://github.com/dgrauet/intendant/commit/d2bd4cc8245458700c811fe502e2c075de0f5556))
+
+
+### Bug Fixes
+
+* **mcp:** migrate the MCP server to the MCP Python SDK 2.x ([#91](https://github.com/dgrauet/intendant/issues/91)) ([c6ebbb9](https://github.com/dgrauet/intendant/commit/c6ebbb946aa1a55121c60d5a1d6e5830dd06e732))
+
+
+### Documentation
+
+* **agents:** document tool-running rules, packaging and the dev setup ([#94](https://github.com/dgrauet/intendant/issues/94)) ([4c86d0e](https://github.com/dgrauet/intendant/commit/4c86d0e0b6063cd16558ae192cae57643eec6c9e))
+* move agent instructions to AGENTS.md ([#93](https://github.com/dgrauet/intendant/issues/93)) ([cec1fe3](https://github.com/dgrauet/intendant/commit/cec1fe3a4dfa6d48ad7d372b41523fc3ecf650fc))
+
 ## [4.1.3](https://github.com/dgrauet/intendant/compare/v4.1.2...v4.1.3) (2026-11-09)
 
 
