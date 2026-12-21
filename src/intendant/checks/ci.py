@@ -159,3 +159,68 @@ class CI005ActionsPinnedToSHA(Rule):
                 ),
             )
         return CheckResult(passing=True, evidence="all action refs pinned to commit SHAs")
+
+
+# A job that runs on a macOS runner, directly or through an `os:` matrix entry.
+_MACOS_JOB_RE = re.compile(r"^\s*(?:runs-on|os):.*\bmacos", re.MULTILINE | re.IGNORECASE)
+_EDITED_TRIGGER_RE = re.compile(r"^\s*types:.*\bedited\b", re.MULTILINE)
+# Workflows triggered by pushes or pull requests (release-only or scheduled workflows are
+# out of scope), and path filters that already restrict when a workflow runs.
+_PUSH_OR_PR_TRIGGER_RE = re.compile(
+    r"^\s*(?:pull_request|push)\s*:|^on:.*\b(?:pull_request|push)\b", re.MULTILINE
+)
+_PATHS_FILTER_RE = re.compile(r"^\s*paths(?:-ignore)?\s*:", re.MULTILINE)
+
+
+class CI006MacOSJobsGated(Rule):
+    id = "CI006"
+    title = (
+        "macOS CI jobs run only where they add signal (plan gate, concurrency, no re-run on edits)"
+    )
+    severity = "recommended"
+    stacks = ("*",)
+    handbook_ref = "docs/handbook/03-ci.md#ci006"
+    template_ref = "templates/swift/.github/workflows/ci.yml.template"
+
+    def check(self, repo: Repo) -> CheckResult:
+        wf_dir = repo.path / ".github" / "workflows"
+        if not wf_dir.is_dir():
+            return CheckResult(
+                passing=True,
+                skipped=True,
+                evidence="no .github/workflows/ directory (covered by CI001)",
+            )
+        problems: list[str] = []
+        found = False
+        for wf in sorted(wf_dir.glob("*.yml")) + sorted(wf_dir.glob("*.yaml")):
+            text = wf.read_text(errors="replace")
+            if not _MACOS_JOB_RE.search(text):
+                continue
+            if not _PUSH_OR_PR_TRIGGER_RE.search(text) or _PATHS_FILTER_RE.search(text):
+                continue
+            found = True
+            missing: list[str] = []
+            if "needs.plan.outputs" not in text:
+                missing.append("a plan job gating the macOS jobs (needs.plan.outputs.run_tests)")
+            if not re.search(r"^concurrency:", text, re.MULTILINE):
+                missing.append("a top-level concurrency group")
+            if _EDITED_TRIGGER_RE.search(text):
+                missing.append(
+                    "drop the `edited` trigger (PR title/body edits re-run the macOS jobs)"
+                )
+            if missing:
+                problems.append(f"{wf.name}: {'; '.join(missing)}")
+        if not found:
+            return CheckResult(passing=True, skipped=True, evidence="no macOS jobs in CI")
+        if problems:
+            return CheckResult(
+                passing=False,
+                evidence=(
+                    f"macOS jobs not gated: {problems} (see the swift template and"
+                    " .github/scripts/ci-plan.sh)"
+                ),
+            )
+        return CheckResult(
+            passing=True,
+            evidence="macOS jobs gated by a plan job, with a concurrency group",
+        )
