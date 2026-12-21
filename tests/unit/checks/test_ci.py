@@ -8,6 +8,7 @@ from intendant.checks.ci import (
     CI003CommitMessageValidation,
     CI004CacheConfigured,
     CI005ActionsPinnedToSHA,
+    CI006MacOSJobsGated,
 )
 from intendant.core.repo import Repo
 
@@ -444,4 +445,95 @@ def test_ci005_metadata() -> None:
     rule = CI005ActionsPinnedToSHA()
     assert rule.id == "CI005"
     assert rule.severity == "required"
+    assert rule.stacks == ("*",)
+
+
+# --- CI006: macOS jobs gated ---
+
+_MAC_GATED = """\
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+concurrency:
+  group: ci-${{ github.ref }}
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+  test:
+    needs: plan
+    if: needs.plan.outputs.run_tests == 'true'
+    runs-on: macos-15
+"""
+
+
+def test_ci006_pass_gated_macos_jobs(tmp_path: Path) -> None:
+    _write_wf(tmp_path, _MAC_GATED)
+    result = CI006MacOSJobsGated().check(Repo(path=tmp_path, stacks=("python",)))
+    assert result.passing is True
+    assert result.skipped is False
+
+
+def test_ci006_fail_ungated_macos_job(tmp_path: Path) -> None:
+    _write_wf(tmp_path, "on:\n  pull_request:\njobs:\n  test:\n    runs-on: macos-latest\n")
+    result = CI006MacOSJobsGated().check(Repo(path=tmp_path, stacks=("python",)))
+    assert result.passing is False
+    assert "needs.plan.outputs" in result.evidence
+    assert "concurrency" in result.evidence
+
+
+def test_ci006_fail_macos_in_os_matrix(tmp_path: Path) -> None:
+    _write_wf(
+        tmp_path,
+        "on:\n  pull_request:\n"
+        "jobs:\n  test:\n    runs-on: ${{ matrix.os }}\n    strategy:\n      matrix:\n"
+        "        os: [ubuntu-latest, macos-latest]\n",
+    )
+    assert CI006MacOSJobsGated().check(Repo(path=tmp_path, stacks=("rust",))).passing is False
+
+
+def test_ci006_fail_edited_trigger(tmp_path: Path) -> None:
+    _write_wf(tmp_path, _MAC_GATED.replace("ready_for_review]", "ready_for_review, edited]"))
+    result = CI006MacOSJobsGated().check(Repo(path=tmp_path, stacks=("python",)))
+    assert result.passing is False
+    assert "edited" in result.evidence
+
+
+def test_ci006_skipped_without_macos_jobs(tmp_path: Path) -> None:
+    _write_wf(tmp_path, "jobs:\n  test:\n    runs-on: ubuntu-latest\n")
+    result = CI006MacOSJobsGated().check(Repo(path=tmp_path, stacks=("python",)))
+    assert result.passing is True
+    assert result.skipped is True
+
+
+def test_ci006_ignores_release_only_and_path_filtered_workflows(tmp_path: Path) -> None:
+    wf = tmp_path / ".github" / "workflows"
+    wf.mkdir(parents=True)
+    (wf / "release.yml").write_text(
+        "on:\n  release:\n    types: [published]\njobs:\n  dmg:\n    runs-on: macos-15\n"
+    )
+    (wf / "relock.yml").write_text(
+        "on:\n  pull_request:\n    paths: [pyproject.toml]\n"
+        "jobs:\n  relock:\n    runs-on: macos-15\n"
+    )
+    result = CI006MacOSJobsGated().check(Repo(path=tmp_path, stacks=("python",)))
+    assert result.passing is True
+    assert result.skipped is True
+
+
+def test_ci006_skipped_when_no_workflows_dir(tmp_path: Path) -> None:
+    assert CI006MacOSJobsGated().check(Repo(path=tmp_path, stacks=("python",))).skipped is True
+
+
+def test_ci006_swift_template_passes(tmp_path: Path) -> None:
+    template = (
+        Path(__file__).parents[3] / "templates/swift/.github/workflows/ci.yml.template"
+    ).read_text()
+    _write_wf(tmp_path, template)
+    assert CI006MacOSJobsGated().check(Repo(path=tmp_path, stacks=("swift",))).passing is True
+
+
+def test_ci006_metadata() -> None:
+    rule = CI006MacOSJobsGated()
+    assert rule.id == "CI006"
+    assert rule.severity == "recommended"
     assert rule.stacks == ("*",)

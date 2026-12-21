@@ -5,6 +5,7 @@ from intendant.checks.ci import (
     CI003CommitMessageValidation,
     CI004CacheConfigured,
     CI005ActionsPinnedToSHA,
+    CI006MacOSJobsGated,
 )
 from intendant.checks.dg import (
     DG001Readme,
@@ -53,6 +54,7 @@ RULES: list[Rule] = [
     CI003CommitMessageValidation(),
     CI004CacheConfigured(),
     CI005ActionsPinnedToSHA(),
+    CI006MacOSJobsGated(),
     SA001PreCommit(),
     SA002Gitleaks(),
     SA003EnvExample(),
