@@ -1,6 +1,6 @@
 """MCP tool handlers — plain-Python entry points returning JSON-friendly dicts.
 
-These functions are the testable layer underneath the FastMCP wrappers in
+These functions are the testable layer underneath the MCP server tool wrappers in
 :mod:`intendant.mcp_server.server`. Each returns either a successful payload
 or `{"error": "<message>"}` — never raises for expected user-facing failures.
 """

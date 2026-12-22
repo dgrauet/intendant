@@ -1,4 +1,4 @@
-"""Tests for the MCP handler functions (the plain-Python layer FastMCP wraps)."""
+"""Tests for the MCP handler functions (the plain-Python layer the MCP server wraps)."""
 
 from __future__ import annotations
 
