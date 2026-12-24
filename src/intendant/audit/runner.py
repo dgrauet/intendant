@@ -56,7 +56,11 @@ def run_audit(
       name (or None for transverse).
     - If a subproject's path doesn't exist on disk, applicable stack-specific
       rules emit a ``status="skip"`` finding.
+
+    Opt-in rules that ``config`` does not enable are dropped in both modes: they
+    leave no finding at all, not even a skipped one.
     """
+    rules = [r for r in rules if not r.opt_in or r.id in config.enabled_rules]
     if not config.subprojects:
         findings: list[Finding] = []
         for rule in rules:

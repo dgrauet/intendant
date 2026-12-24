@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json as _json
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -12,7 +13,7 @@ import typer
 from rich.console import Console
 
 from intendant.audit.discovery import find_intendant_repos
-from intendant.audit.registry import collect_rules, filter_for_repo
+from intendant.audit.registry import check_known_rules, select_rules
 from intendant.audit.runner import resolve_repo, run_audit
 from intendant.core.config import load_config
 from intendant.core.report import Report
@@ -29,28 +30,21 @@ class PortfolioReport:
     timestamp: datetime
 
 
-def _scan_one(repo_path: Path) -> tuple[Path, Report | Exception]:
-    """Audit a single repo, capturing any exception as the result.
-
-    Multi-subproject mode: passes ALL rules to ``run_audit`` so it can dispatch
-    transverse rules at root and stack-specific rules per subproject.
-    Legacy single-Repo mode: filters at the call site as before.
-    """
+def _scan_one(repo_path: Path, enable: Sequence[str] = ()) -> tuple[Path, Report | Exception]:
+    """Audit a single repo, capturing any exception as the result."""
     try:
-        config = load_config(repo_path)
+        config = load_config(repo_path).with_enabled(enable)
         repo = resolve_repo(repo_path, config)
-        all_rules = collect_rules()
-        rules = all_rules if config.subprojects else filter_for_repo(all_rules, repo, config)
-        report = run_audit(repo, config, rules)
+        report = run_audit(repo, config, select_rules(repo, config))
         return (repo_path, report)
     except Exception as exc:
         return (repo_path, exc)
 
 
-def _scan_all(root: Path, maxdepth: int = 2) -> PortfolioReport:
+def _scan_all(root: Path, maxdepth: int = 2, enable: Sequence[str] = ()) -> PortfolioReport:
     """Discover all governed repos under ``root`` and audit each in turn."""
     repo_paths = find_intendant_repos(root, maxdepth)
-    results = [_scan_one(p) for p in repo_paths]
+    results = [_scan_one(p, enable) for p in repo_paths]
     return PortfolioReport(root=root, reports=results, timestamp=datetime.now())
 
 
@@ -108,6 +102,10 @@ def report(
             "Incompatible with --diff.",
         ),
     ] = None,
+    enable: Annotated[
+        list[str] | None,
+        typer.Option("--enable", help="Also run this opt-in rule (repeatable)."),
+    ] = None,
 ) -> None:
     """Aggregate audit across all intendant-governed repos under PATH."""
     from intendant.audit.diff import compute_diff
@@ -124,6 +122,11 @@ def report(
     )
 
     # ----- Validate new flags up-front, before any scanning -----
+    try:
+        check_known_rules(enable or [])
+    except ValueError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(code=2) from exc
     if format == "html" and output is None:
         typer.echo("--output PATH is required when --format=html", err=True)
         raise typer.Exit(code=2)
@@ -149,7 +152,7 @@ def report(
 
         scan = load_snapshot_as_portfolio_report(from_snapshot)
     else:
-        scan = _scan_all(resolved, maxdepth=maxdepth)
+        scan = _scan_all(resolved, maxdepth=maxdepth, enable=enable or [])
         if not scan.reports:
             typer.echo(f"no intendant-governed repos found under {resolved}", err=True)
             raise typer.Exit(code=2)

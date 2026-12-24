@@ -14,7 +14,7 @@ from typing import Any
 from intendant.audit.diff import compute_diff
 from intendant.audit.output.json_format import _build_payload
 from intendant.audit.output.report_json import render_report_json
-from intendant.audit.registry import collect_rules, filter_for_repo
+from intendant.audit.registry import check_known_rules, collect_rules, select_rules
 from intendant.audit.runner import resolve_repo, run_audit
 from intendant.audit.snapshot import find_latest_snapshot, load_snapshot
 from intendant.core.config import load_config
@@ -35,11 +35,14 @@ def _resolve_existing_dir(path_str: str) -> Path | None:
     return p.resolve()
 
 
-def audit_repo(path: str, severity: str | None = None) -> dict[str, Any]:
+def audit_repo(
+    path: str, severity: str | None = None, enable: list[str] | None = None
+) -> dict[str, Any]:
     """Audit a single repo. Returns the same JSON shape as `intendant audit --format=json`.
 
     `severity`, when provided, filters returned findings to that severity only
-    (must be one of "required", "recommended", "optional").
+    (must be one of "required", "recommended", "optional"). `enable` lists opt-in rules
+    to run in addition to those the repo enables.
     """
     if severity is not None and severity not in _VALID_SEVERITIES:
         return _err(f"invalid severity {severity!r}; expected one of {list(_VALID_SEVERITIES)}")
@@ -47,11 +50,9 @@ def audit_repo(path: str, severity: str | None = None) -> dict[str, Any]:
     if repo_path is None:
         return _err(f"path not found or not a directory: {path}")
     try:
-        config = load_config(repo_path)
+        config = load_config(repo_path).with_enabled(enable or [])
         repo = resolve_repo(repo_path, config)
-        all_rules = collect_rules()
-        rules = all_rules if config.subprojects else filter_for_repo(all_rules, repo, config)
-        report = run_audit(repo, config, rules)
+        report = run_audit(repo, config, select_rules(repo, config))
     except Exception as exc:
         return _err(f"{type(exc).__name__}: {exc}")
     payload = _build_payload(report)
@@ -97,13 +98,16 @@ def list_rules(stack: str | None = None, severity: str | None = None) -> dict[st
                 "severity": rule.severity,
                 "stacks": list(rule.stacks),
                 "fixable": rule.supports_fix(),
+                "opt_in": rule.opt_in,
             }
         )
     out.sort(key=lambda r: r["id"])
     return {"count": len(out), "rules": out}
 
 
-def report_portfolio(path: str, maxdepth: int = 2) -> dict[str, Any]:
+def report_portfolio(
+    path: str, maxdepth: int = 2, enable: list[str] | None = None
+) -> dict[str, Any]:
     """Scan a portfolio root and return the same JSON as `intendant report --format=json`."""
     root = _resolve_existing_dir(path)
     if root is None:
@@ -112,7 +116,8 @@ def report_portfolio(path: str, maxdepth: int = 2) -> dict[str, Any]:
         # Lazy import to avoid circular: report imports from this module's siblings
         from intendant.commands.report import _scan_all
 
-        scan = _scan_all(root, maxdepth=maxdepth)
+        check_known_rules(enable or [])
+        scan = _scan_all(root, maxdepth=maxdepth, enable=enable or [])
         return json.loads(render_report_json(scan))
     except Exception as exc:
         return _err(f"{type(exc).__name__}: {exc}")

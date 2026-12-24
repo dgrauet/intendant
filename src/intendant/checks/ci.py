@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from pathlib import Path
 
 from intendant.core.repo import Repo
 from intendant.core.rule import CheckResult, Rule
@@ -172,6 +173,21 @@ _PUSH_OR_PR_TRIGGER_RE = re.compile(
 _PATHS_FILTER_RE = re.compile(r"^\s*paths(?:-ignore)?\s*:", re.MULTILINE)
 
 
+def _macos_workflows(repo: Repo) -> list[Path]:
+    """Workflows with macOS jobs that run on every push or pull request."""
+    wf_dir = repo.path / ".github" / "workflows"
+    found: list[Path] = []
+    for wf in sorted(wf_dir.glob("*.yml")) + sorted(wf_dir.glob("*.yaml")):
+        text = wf.read_text(errors="replace")
+        if (
+            _MACOS_JOB_RE.search(text)
+            and _PUSH_OR_PR_TRIGGER_RE.search(text)
+            and not _PATHS_FILTER_RE.search(text)
+        ):
+            found.append(wf)
+    return found
+
+
 class CI006MacOSJobsGated(Rule):
     id = "CI006"
     title = (
@@ -191,14 +207,9 @@ class CI006MacOSJobsGated(Rule):
                 evidence="no .github/workflows/ directory (covered by CI001)",
             )
         problems: list[str] = []
-        found = False
-        for wf in sorted(wf_dir.glob("*.yml")) + sorted(wf_dir.glob("*.yaml")):
+        workflows = _macos_workflows(repo)
+        for wf in workflows:
             text = wf.read_text(errors="replace")
-            if not _MACOS_JOB_RE.search(text):
-                continue
-            if not _PUSH_OR_PR_TRIGGER_RE.search(text) or _PATHS_FILTER_RE.search(text):
-                continue
-            found = True
             missing: list[str] = []
             if "needs.plan.outputs" not in text:
                 missing.append("a plan job gating the macOS jobs (needs.plan.outputs.run_tests)")
@@ -210,7 +221,7 @@ class CI006MacOSJobsGated(Rule):
                 )
             if missing:
                 problems.append(f"{wf.name}: {'; '.join(missing)}")
-        if not found:
+        if not workflows:
             return CheckResult(passing=True, skipped=True, evidence="no macOS jobs in CI")
         if problems:
             return CheckResult(
@@ -223,4 +234,57 @@ class CI006MacOSJobsGated(Rule):
         return CheckResult(
             passing=True,
             evidence="macOS jobs gated by a plan job, with a concurrency group",
+        )
+
+
+_PLAN_SCRIPT_RE = re.compile(r"\.github/scripts/[\w.-]+")
+
+
+def _without_comments(text: str) -> str:
+    """Drop full-line `#` comments, in YAML and shell alike."""
+    return "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
+
+
+class CI007OwnerLocalMacOSRun(Rule):
+    id = "CI007"
+    title = "macOS CI jobs accept a local run attested by the repository owner"
+    severity = "recommended"
+    stacks = ("*",)
+    handbook_ref = "docs/handbook/03-ci.md#ci007"
+    opt_in = True
+
+    def check(self, repo: Repo) -> CheckResult:
+        workflows = _macos_workflows(repo)
+        if not workflows:
+            return CheckResult(passing=True, skipped=True, evidence="no macOS jobs in CI")
+        problems: list[str] = []
+        for wf in workflows:
+            text = _without_comments(wf.read_text(errors="replace"))
+            scripts = [repo.path / ref for ref in sorted(set(_PLAN_SCRIPT_RE.findall(text)))]
+            plan = "\n".join(
+                [text]
+                + [_without_comments(s.read_text(errors="replace")) for s in scripts if s.is_file()]
+            )
+            missing: list[str] = []
+            if "needs.plan.outputs" not in text:
+                missing.append("a plan job gating the macOS jobs (see CI006)")
+            if not re.search(r"^\s*statuses:\s*(?:read|write)\b", text, re.MULTILINE):
+                missing.append("the `statuses: read` permission")
+            if "github.repository_owner" not in text:
+                missing.append("`github.repository_owner` passed to the plan script")
+            if "GH_TOKEN" not in text:
+                missing.append("`GH_TOKEN` passed to the plan script")
+            if "local/macos (" not in plan:
+                missing.append("a plan script that reads the `local/macos (<entry>)` statuses")
+            elif "creator.login" not in plan:
+                missing.append("a check that the status author is the repository owner")
+            if missing:
+                problems.append(f"{wf.name}: {'; '.join(missing)}")
+        if problems:
+            return CheckResult(
+                passing=False,
+                evidence=f"local macOS runs not accepted, missing: {problems}",
+            )
+        return CheckResult(
+            passing=True, evidence="macOS jobs accept a local run attested by the repository owner"
         )

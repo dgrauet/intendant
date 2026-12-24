@@ -80,7 +80,7 @@ def _print_all_rules() -> None:
             rule.id,
             f"[{color}]{rule.severity}[/{color}]",
             stacks_text,
-            rule.title,
+            f"{rule.title} (opt-in)" if rule.opt_in else rule.title,
         )
 
     console.print(table)

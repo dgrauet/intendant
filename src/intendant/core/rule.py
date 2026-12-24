@@ -32,6 +32,9 @@ class Rule(ABC):
     # Subproject roles for which this rule is skipped (e.g. test-presence
     # rules on a "frontend" subproject whose logic is tested in a core).
     skipped_for_roles: ClassVar[tuple[str, ...]] = ()
+    # An opt-in rule describes a practice that not every project wants: it is left
+    # out of the audit unless the repo or the command line enables it.
+    opt_in: ClassVar[bool] = False
 
     @classmethod
     def supports_fix(cls) -> bool:
