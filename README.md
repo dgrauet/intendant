@@ -119,6 +119,18 @@ For single-stack repos, prefer auto-detection (omit `stack`) or pin once with
 page](docs/handbook/14-multi-stack.md) for the resolution model, field
 constraints, and scoped-exemption semantics.
 
+### Opt-in rules
+
+Some rules are off by default because not every project wants them. Enable them per
+repo with `enable = ["CI007"]` under `[intendant]`, or for one command:
+
+```bash
+intendant audit . --enable CI007
+intendant report <portfolio-root> --enable CI007   # which repos don't comply?
+```
+
+See the [charter](docs/handbook/00-charter.md#opt-in-rules).
+
 ### Cross-repo portfolio report
 
 ```bash

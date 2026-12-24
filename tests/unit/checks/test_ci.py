@@ -2,6 +2,8 @@
 
 from pathlib import Path
 
+import pytest
+
 import intendant.checks.ci as ci_module
 from intendant.checks.ci import (
     CI001CIWorkflow,
@@ -9,8 +11,10 @@ from intendant.checks.ci import (
     CI004CacheConfigured,
     CI005ActionsPinnedToSHA,
     CI006MacOSJobsGated,
+    CI007OwnerLocalMacOSRun,
 )
 from intendant.core.repo import Repo
+from intendant.core.rule import CheckResult
 
 
 def test_ci_module_no_longer_exports_ci002() -> None:
@@ -537,3 +541,112 @@ def test_ci006_metadata() -> None:
     assert rule.id == "CI006"
     assert rule.severity == "recommended"
     assert rule.stacks == ("*",)
+
+
+# --- CI007: owner's local macOS run (opt-in) ---
+
+_MAC_ATTESTED = """\
+on:
+  pull_request:
+concurrency:
+  group: ci-${{ github.ref }}
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      statuses: read
+    steps:
+      - env:
+          OWNER: ${{ github.repository_owner }}
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/ci-plan.sh
+  test:
+    needs: plan
+    if: needs.plan.outputs.run_tests == 'true'
+    runs-on: macos-15
+"""
+_PLAN_SCRIPT = """\
+jq '[.[] | select(.context == "local/macos (\\($entry))")][0]
+  | .state == "success" and .creator.login == $owner'
+"""
+
+
+def _write_plan(tmp_path: Path, body: str = _PLAN_SCRIPT) -> None:
+    scripts = tmp_path / ".github" / "scripts"
+    scripts.mkdir(parents=True, exist_ok=True)
+    (scripts / "ci-plan.sh").write_text(body)
+
+
+def _ci007(tmp_path: Path) -> CheckResult:
+    return CI007OwnerLocalMacOSRun().check(Repo(path=tmp_path, stacks=("python",)))
+
+
+def test_ci007_is_opt_in() -> None:
+    rule = CI007OwnerLocalMacOSRun()
+    assert rule.id == "CI007"
+    assert rule.opt_in is True
+    assert rule.severity == "recommended"
+
+
+def test_ci007_pass(tmp_path: Path) -> None:
+    _write_wf(tmp_path, _MAC_ATTESTED)
+    _write_plan(tmp_path)
+    result = _ci007(tmp_path)
+    assert result.passing is True
+    assert result.skipped is False
+
+
+@pytest.mark.parametrize(
+    ("removed", "expected"),
+    [
+        ("      statuses: read\n", "statuses: read"),
+        ("          OWNER: ${{ github.repository_owner }}\n", "github.repository_owner"),
+        ("          GH_TOKEN: ${{ github.token }}\n", "GH_TOKEN"),
+        ("    if: needs.plan.outputs.run_tests == 'true'\n", "plan job"),
+        ("        run: bash .github/scripts/ci-plan.sh\n", "local/macos"),
+    ],
+)
+def test_ci007_fail_incomplete_workflow(tmp_path: Path, removed: str, expected: str) -> None:
+    assert removed in _MAC_ATTESTED
+    _write_wf(tmp_path, _MAC_ATTESTED.replace(removed, ""))
+    _write_plan(tmp_path)
+    result = _ci007(tmp_path)
+    assert result.passing is False
+    assert expected in result.evidence
+
+
+def test_ci007_fail_plan_script_ignores_statuses(tmp_path: Path) -> None:
+    _write_wf(tmp_path, _MAC_ATTESTED)
+    _write_plan(tmp_path, "echo run_tests=true\n")
+    result = _ci007(tmp_path)
+    assert result.passing is False
+    assert "local/macos" in result.evidence
+
+
+def test_ci007_fail_plan_script_missing(tmp_path: Path) -> None:
+    _write_wf(tmp_path, _MAC_ATTESTED)
+    assert _ci007(tmp_path).passing is False
+
+
+def test_ci007_fail_status_author_not_checked(tmp_path: Path) -> None:
+    """Anyone with write access, bots included, could skip the tests."""
+    _write_wf(tmp_path, _MAC_ATTESTED)
+    _write_plan(tmp_path, _PLAN_SCRIPT.replace(".creator.login == $owner", "true"))
+    result = _ci007(tmp_path)
+    assert result.passing is False
+    assert "author" in result.evidence
+
+
+def test_ci007_commented_out_code_does_not_count(tmp_path: Path) -> None:
+    _write_wf(tmp_path, _MAC_ATTESTED.replace("      statuses: read", "      # statuses: read"))
+    _write_plan(tmp_path, "".join(f"# {line}\n" for line in _PLAN_SCRIPT.splitlines()))
+    result = _ci007(tmp_path)
+    assert "statuses: read" in result.evidence
+    assert "local/macos" in result.evidence
+
+
+def test_ci007_skipped_without_macos_jobs(tmp_path: Path) -> None:
+    assert _ci007(tmp_path).skipped is True
+    _write_wf(tmp_path, "on:\n  pull_request:\njobs:\n  a:\n    runs-on: ubuntu-latest\n")
+    assert _ci007(tmp_path).skipped is True

@@ -12,7 +12,7 @@ from intendant.audit.fix import apply_fixes
 from intendant.audit.output.human import render_human
 from intendant.audit.output.json_format import render_json
 from intendant.audit.output.md import render_markdown
-from intendant.audit.registry import collect_rules, filter_for_repo
+from intendant.audit.registry import check_known_rules, select_rules
 from intendant.audit.runner import resolve_repo, run_audit
 from intendant.core.config import load_config
 from intendant.core.report import Report
@@ -45,10 +45,18 @@ def audit(
         bool,
         typer.Option("--dry-run", help="With --fix, show what would be done without writing."),
     ] = False,
+    enable: Annotated[
+        list[str] | None,
+        typer.Option("--enable", help="Also run this opt-in rule (repeatable)."),
+    ] = None,
 ) -> None:
     """Run the intendant audit on one or more repos."""
+    try:
+        check_known_rules(enable or [])
+    except ValueError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(code=2) from exc
     target_paths = paths if paths else [Path(".")]
-    rules = collect_rules()
     has_failure = False
 
     for raw_path in target_paths:
@@ -57,12 +65,9 @@ def audit(
             console.print(f"[red]Skipping {path}: not a directory.[/red]")
             has_failure = True
             continue
-        config = load_config(path)
+        config = load_config(path).with_enabled(enable or [])
         repo = resolve_repo(path, config)
-        # Multi-subproject mode: pass all rules so the runner can dispatch
-        # transverse rules at the root and stack-specific rules per subproject.
-        applicable = rules if config.subprojects else filter_for_repo(rules, repo, config)
-        report = run_audit(repo, config, applicable, compute_fix_preview=fix)
+        report = run_audit(repo, config, select_rules(repo, config), compute_fix_preview=fix)
         _emit(report, output_format)
 
         if fix:

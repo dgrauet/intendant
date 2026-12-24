@@ -39,6 +39,20 @@ which severities block the pipeline; it is distinct from `Repo.mode`
 (`auto` / `manual`) which describes how the stack composition was
 resolved.
 
+## Opt-in rules
+
+A few rules describe a practice that not every project wants. They are off by
+default and leave no trace in the audit. `intendant explain --all` marks them
+`(opt-in)`. A repo turns one on in `.intendant.toml`:
+
+```toml
+[intendant]
+enable = ["CI007"]
+```
+
+`intendant audit` and `intendant report` also take `--enable CI007`, to run the
+rule without editing the audited repos. An ID that matches no rule is an error.
+
 ## Exemptions
 
 A rule can be exempted per repo via `.intendant.toml`, with a

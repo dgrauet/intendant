@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 
 from intendant.core.config import IntendantConfig
 from intendant.core.repo import Repo
@@ -66,6 +66,24 @@ def collect_rules() -> list[Rule]:
     except ImportError:
         pass
     return rules
+
+
+def check_known_rules(rule_ids: Iterable[str]) -> None:
+    """Raise ValueError if an ID matches no rule, so that a typo can't leave a rule off."""
+    unknown = set(rule_ids) - {r.id for r in collect_rules()}
+    if unknown:
+        raise ValueError(f"unknown rule(s) to enable: {', '.join(sorted(unknown))}")
+
+
+def select_rules(repo: Repo, config: IntendantConfig) -> list[Rule]:
+    """Return the rules to hand to ``run_audit`` for this repo.
+
+    Multi-subproject mode gets every rule: the runner dispatches transverse rules at
+    the root and stack-specific rules per subproject.
+    """
+    check_known_rules(config.enabled_rules)
+    rules = collect_rules()
+    return rules if config.subprojects else filter_for_repo(rules, repo, config)
 
 
 def filter_for_repo(rules: Sequence[Rule], repo: Repo, config: IntendantConfig) -> list[Rule]:

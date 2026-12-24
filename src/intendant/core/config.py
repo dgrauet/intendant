@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import re
 import tomllib
-from dataclasses import dataclass, field
+from collections.abc import Iterable
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Literal
 
@@ -32,6 +33,7 @@ class IntendantConfig:
     (``strict``/``recommended``/``advisory``) controlling which severities
     are enforced; not to be confused with ``Repo.mode`` (``auto``/``manual``)
     which describes how the stack composition was resolved.
+    ``enabled_rules`` holds the IDs of the opt-in rules to run.
     """
 
     version: str
@@ -40,6 +42,11 @@ class IntendantConfig:
     subprojects: list[Subproject] = field(default_factory=list)
     exemptions: dict[str, Exemption] = field(default_factory=dict)
     subproject_exemptions: dict[str, dict[str, Exemption]] = field(default_factory=dict)
+    enabled_rules: frozenset[str] = frozenset()
+
+    def with_enabled(self, rule_ids: Iterable[str]) -> IntendantConfig:
+        """Return a copy that also runs the given opt-in rules."""
+        return replace(self, enabled_rules=self.enabled_rules | frozenset(rule_ids))
 
     def is_rule_exempt(self, rule_id: str) -> bool:
         return rule_id in self.exemptions
@@ -75,6 +82,9 @@ def load_config(repo_path: Path) -> IntendantConfig:
             f"{cfg_path}: legacy `mode` key is no longer supported — "
             "rename it to `enforcement` (same values: strict/recommended/advisory)"
         )
+    enable = suz.get("enable", [])
+    if not isinstance(enable, list) or not all(isinstance(r, str) for r in enable):
+        raise ValueError(f'{cfg_path}: `enable` must be a list of rule IDs, e.g. ["CI007"]')
     raw_exemptions = raw.get("exemptions", {})
     exemptions = _parse_exemptions(raw_exemptions)
     subprojects = _parse_subprojects(raw.get("subprojects", []))
@@ -88,6 +98,7 @@ def load_config(repo_path: Path) -> IntendantConfig:
         subprojects=subprojects,
         exemptions=exemptions,
         subproject_exemptions=subproject_exemptions,
+        enabled_rules=frozenset(enable),
     )
 
 
