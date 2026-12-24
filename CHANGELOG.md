@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.3.0](https://github.com/dgrauet/intendant/compare/v4.2.0...v4.3.0) (2026-12-24)
+
+
+### Features
+
+* add opt-in rules and CI007 for owner-attested macOS runs ([#97](https://github.com/dgrauet/intendant/issues/97)) ([bd4f2a9](https://github.com/dgrauet/intendant/commit/bd4f2a9ebc2e9e97910e1c2dcd31e06e575de97c))
+
 ## [4.2.0](https://github.com/dgrauet/intendant/compare/v4.1.3...v4.2.0) (2026-12-21)
 
 
